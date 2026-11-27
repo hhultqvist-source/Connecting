@@ -89,6 +89,7 @@ function elevenVoiceId(language,voice){
 }
 
 function elevenSpeechRequest(text,language){
+  if(language==="Swahili") return {text,model_id:"eleven_v3",language_code:"sw"};
   if(language==="Thai") return {text,model_id:"eleven_v3",language_code:"th"};
   if(language==="Norwegian") return {text,model_id:"eleven_flash_v2_5",language_code:"no"};
   return {text,model_id:"eleven_multilingual_v2"};
