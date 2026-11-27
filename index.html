@@ -520,7 +520,7 @@ body.chat-only .chat{padding-bottom:8px}
   <div class="splittranslate">
     <div class="transpane source">
       <textarea id="trInput" maxlength="12000" rows="1" placeholder="Type or paste text…" autocorrect="on" autocomplete="off" autocapitalize="sentences" spellcheck="true"></textarea>
-      <div class="panefoot"><span class="count" id="trCount">0</span><div class="paneactions"><button id="trUseResult" type="button" title="Use the translation as source text">↑ Use result</button><button id="trPaste">Paste</button><button id="trClear">Clear</button></div></div>
+      <div class="panefoot"><span class="count" id="trCount">0</span><div class="paneactions"><button id="trMic" type="button" aria-label="Record speech" title="Record speech and translate to Swedish">🎙️</button><button id="trUseResult" type="button" title="Use the translation as source text">↑ Use result</button><button id="trPaste">Paste</button><button id="trClear">Clear</button></div></div>
     </div>
     <div class="transmid" aria-hidden="true"></div>
     <div class="transpane result">
@@ -2124,6 +2124,41 @@ function translateLanguageChanged(){
 }
 $("trFrom").onchange=translateLanguageChanged; $("trTo").onchange=translateLanguageChanged;
 $("trSwap").onclick=()=>{ const a=$("trFrom").value; $("trFrom").value=$("trTo").value; $("trTo").value=a; updateTranslateLangUi(); const r=$("trResult"); if(!r.classList.contains("empty")){ $("trInput").value=r.value; $("trCount").textContent=$("trInput").value.length; r.value=""; r.classList.add("empty"); } };
+const mic=$("trMic"); let micRecorder=null;
+mic.onclick=async()=>{
+  if(micRecorder?.state==="recording"){micRecorder.stop();mic.disabled=true;return;}
+  if(!CAN_TRANSLATE_TOOL || $("trGo").disabled)return;
+  if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return toast("Microphone recording is unavailable.");
+  mic.disabled=true;let stream,timer,rec; const parts=[];
+  const release=()=>{clearTimeout(timer);stream?.getTracks().forEach(track=>track.stop());};
+  const reset=()=>{release();micRecorder=null;mic.disabled=false;mic.textContent="🎙️";mic.setAttribute("aria-label","Record speech");};
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mime=["audio/mp4","audio/webm;codecs=opus","audio/ogg;codecs=opus"].find(v=>MediaRecorder.isTypeSupported(v));
+    if(!mime)throw Error("Unsupported recording format.");
+    rec=new MediaRecorder(stream,{mimeType:mime});micRecorder=rec;
+    rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
+    rec.onerror=()=>{rec.onstop=null;reset();toast("Recording interrupted. Please try again.");};
+    rec.onstop=async()=>{
+      release();mic.disabled=true;mic.textContent="…";
+      try{
+        const blob=new Blob(parts,{type:mime});if(!blob.size)throw Error("No audio recorded.");
+        const r=await fetchTimeout("/api/transcribe",{method:"POST",headers:{"Content-Type":mime},body:blob},70000);
+        const d=await jsonOrError(r);if(!d.text)throw Error("No speech detected.");
+        const code=String(d.language).toLowerCase();
+        const iso={swe:"sv",eng:"en",nor:"nb",nob:"nb",nno:"nb",no:"nb",dan:"da",fin:"fi",deu:"de",fra:"fr",spa:"es",isl:"is",por:"pt",ita:"it",rus:"ru",ukr:"uk",pol:"pl",est:"et",lav:"lv",lit:"lt",kat:"ka",hye:"hy",tha:"th",hin:"hi",swa:"sw",swh:"sw"};
+        const lang=LANGS.find(row=>row[2].split("-")[0]===(iso[code]||code));
+        $("trInput").value=d.text;$("trCount").textContent=d.text.length;
+        $("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();
+        if(!lang || (typeof d.confidence==="number" && d.confidence<0.65))return toast("Check the source language, then tap Translate.");
+        await $("trGo").onclick();
+      }catch(e){toast(e.message||"Could not transcribe the recording.");}finally{reset();}
+    };
+    rec.start();mic.disabled=false;mic.textContent="⏹";mic.setAttribute("aria-label","Stop and translate");toast("Listening… Tap stop to translate.");
+    timer=setTimeout(()=>{if(rec.state==="recording")rec.stop();},120000);
+  }catch(e){reset();toast(e.name==="NotAllowedError"?"Allow microphone access to record.":e.message);}
+};
+
 $("trUseResult").onclick=()=>{
   if($("trGo").disabled) return;
   if(!$("trResult").value.trim()) return toast("Translate a text first, then use the result.");

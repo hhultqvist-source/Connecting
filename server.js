@@ -174,9 +174,31 @@ const types = {
   ".webmanifest":"application/manifest+json"
 };
 
+let transcriptionsInFlight=0;
+async function transcribeRecording(req,res){
+  const reply=(code,obj)=>{res.writeHead(code,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(obj));};
+  const mime=(req.headers["content-type"]||"").split(";")[0].trim();
+  if(!["audio/mp4","audio/webm","audio/ogg"].includes(mime))return reply(415,{message:"Unsupported recording format."});
+  if(req.headers["sec-fetch-site"]==="cross-site")return reply(403,{message:"Open Connect to record."});
+  if(!process.env.ELEVENLABS_API_KEY)return reply(503,{message:"Speech recognition is not configured."});
+  if(transcriptionsInFlight>=3)return reply(429,{message:"Speech recognition is busy. Try again shortly."});
+  transcriptionsInFlight++;
+  try{
+    let bytes=0; const chunks=[];
+    for await(const c of req){bytes+=c.length;if(bytes>8*1024*1024)return reply(413,{message:"Recording too large. Try a shorter message."});chunks.push(c);}
+    if(!bytes)return reply(400,{message:"Empty recording."});
+    const form=new FormData();form.append("model_id","scribe_v2");form.append("tag_audio_events","false");
+    form.append("file",new Blob(chunks,{type:mime}),"recording."+mime.split("/")[1]);
+    const upstream=await fetch("https://api.elevenlabs.io/v1/speech-to-text",{method:"POST",headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY},body:form,signal:AbortSignal.timeout(60000)});
+    if(!upstream.ok)return reply(502,{message:"Speech recognition unavailable ("+upstream.status+")."});
+    const d=await upstream.json();return reply(200,{text:String(d.text||"").trim(),language:d.language_code||"",confidence:d.language_probability??null});
+  }catch{return reply(502,{message:"Could not transcribe the recording."});}finally{transcriptionsInFlight--;}
+}
+
 http.createServer((req,res)=>{
   const url = new URL(req.url, "http://localhost");
   let pathname = decodeURIComponent(url.pathname);
+  if(pathname==="/api/transcribe" && req.method==="POST")return transcribeRecording(req,res);
   if (pathname === "/api/claude" && req.method === "POST") {
     return handleClaude(req,res);
   }
