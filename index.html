@@ -2263,7 +2263,14 @@ $("trUseResult").onclick=()=>{
   $("trTo").focus();
   toast("Choose a new target language.");
 };
-$("trInput").addEventListener("input",()=>{$("trCount").textContent=$("trInput").value.length;});
+function dismissFinishedRecording(){
+  if(!mic.disabled && micRecorder?.state!=="recording")recordPanel.hidden=true;
+}
+$("trInput").addEventListener("focus",dismissFinishedRecording);
+$("trInput").addEventListener("input",()=>{
+  $("trCount").textContent=$("trInput").value.length;
+  dismissFinishedRecording();
+});
 $("trClear").onclick=()=>{$("trInput").value=""; $("trCount").textContent="0"; $("trResult").value=""; $("trResult").classList.add("empty"); $("trInput").focus();};
 $("trPaste").onclick=async()=>{ try{ const t=await navigator.clipboard.readText(); if(t){ $("trInput").value=t.slice(0,12000); $("trCount").textContent=$("trInput").value.length; $("trInput").focus(); } }catch{ toast("Tillåt åtkomst till urklipp, eller klistra in manuellt."); } };
 function translationPrompt(from,to,tone){
