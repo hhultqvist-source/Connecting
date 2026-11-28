@@ -2186,9 +2186,34 @@ async function startTranslatorRecording(mode){
   const translate=mode==="translate";
   if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return showRecordStatus("Mikrofonen är inte tillgänglig. Öppna Connect i Safari och försök igen.");
   mic.disabled=true;showRecordStatus("Startar mikrofonen… Vänta med att prata.");
-  let stream,timer,ticker,rec; const parts=[];
-  const release=()=>{clearTimeout(timer);clearInterval(ticker);stream?.getTracks().forEach(track=>track.stop());};
-  const reset=()=>{release();micRecorder=null;mic.disabled=false;mic.textContent="🎙️";mic.setAttribute("aria-label","Record speech");};
+  let stream,timer,ticker,rec,segment,segmentTimer,ended=false,edited=false;
+  let queue=Promise.resolve(),shown="";
+  const parts=[],input=$("trInput"),cancelPreview=new AbortController();
+  const edit=()=>{edited=true;cancelPreview.abort();};
+  if(!translate)input.addEventListener("input",edit);
+  function nextSegment(){
+    if(ended||edited||translate||rec.state!=="recording")return;
+    try{
+      const part=new MediaRecorder(stream,{mimeType:rec.mimeType}),pieces=[];
+      segment=part;
+      part.ondataavailable=e=>{if(e.data.size)pieces.push(e.data);};
+      part.onstop=()=>{
+        if(ended||edited||rec.state!=="recording")return;
+        const blob=new Blob(pieces,{type:rec.mimeType});
+        nextSegment();
+        queue=queue.then(async()=>{
+          if(ended||edited||!blob.size)return;
+          const resp=await fetch("/api/transcribe",{method:"POST",headers:{"Content-Type":blob.type.split(";")[0]},body:blob,signal:cancelPreview.signal});
+          const d=await jsonOrError(resp);
+          if(ended||edited||rec.state!=="recording"||!d.text)return;
+          shown=(shown+" "+d.text.trim()).trim();input.value=shown;$("trCount").textContent=shown.length;input.scrollTop=input.scrollHeight;
+        }).catch(()=>{if(!ended&&!edited)recordStatus.textContent="🔴 Spelar in – sluttexten visas när du stoppar.";});
+      };
+      part.start();segmentTimer=setTimeout(()=>{if(part.state==="recording")part.stop();},3500);
+    }catch{recordStatus.textContent="🔴 Spelar in – texten visas när du stoppar.";}
+  }
+  const release=()=>{ended=true;cancelPreview.abort();clearTimeout(segmentTimer);if(segment?.state==="recording")try{segment.stop();}catch{}clearTimeout(timer);clearInterval(ticker);stream?.getTracks().forEach(track=>track.stop());};
+  const reset=()=>{input.removeEventListener("input",edit);release();micRecorder=null;mic.disabled=false;mic.textContent="🎙️";mic.setAttribute("aria-label","Record speech");};
   try{
     stream=await navigator.mediaDevices.getUserMedia({audio:true});
     const mime=["audio/mp4","audio/webm;codecs=opus","audio/ogg;codecs=opus"].find(v=>MediaRecorder.isTypeSupported(v));
@@ -2205,7 +2230,7 @@ async function startTranslatorRecording(mode){
         const code=String(d.language).toLowerCase();
         const iso={swe:"sv",eng:"en",nor:"nb",nob:"nb",nno:"nb",no:"nb",dan:"da",fin:"fi",deu:"de",fra:"fr",spa:"es",isl:"is",por:"pt",ita:"it",rus:"ru",ukr:"uk",pol:"pl",est:"et",lav:"lv",lit:"lt",kat:"ka",hye:"hy",tha:"th",hin:"hi",swa:"sw",swh:"sw"};
         const lang=LANGS.find(row=>row[2].split("-")[0]===(iso[code]||code));
-        $("trInput").value=d.text;$("trCount").textContent=d.text.length;
+        if(!edited){input.value=d.text;$("trCount").textContent=d.text.length;}
         if(translate)$("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();
         if(!translate)return showRecordStatus("Diktering klar – mikrofonen är av.");
         if(!lang || (typeof d.confidence==="number" && d.confidence<0.65))return showRecordStatus("Mikrofonen är av. Kontrollera källspråket och tryck på Translate.");
@@ -2223,7 +2248,7 @@ async function startTranslatorRecording(mode){
         const seconds=Math.floor((performance.now()-started)/1000);
         recordClock.textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
       },250);
-      timer=setTimeout(stopTranslatorRecording,120000);
+      timer=setTimeout(stopTranslatorRecording,120000);nextSegment();
     };
     rec.start();
   }catch(e){reset();showRecordStatus(e.name==="NotAllowedError"?"Mikrofonen är av. Tillåt åtkomst för att spela in.":"Mikrofonen kunde inte startas. "+(e.message||"Försök igen."));}
