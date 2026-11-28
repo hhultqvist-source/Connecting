@@ -520,6 +520,11 @@ body.chat-only .chat{padding-bottom:8px}
   <div class="splittranslate">
     <div class="transpane source">
       <textarea id="trInput" maxlength="12000" rows="1" placeholder="Type or paste text…" autocorrect="on" autocomplete="off" autocapitalize="sentences" spellcheck="true"></textarea>
+      <div id="trRecordPanel" hidden style="padding:10px;border:1px solid #8290ac;border-radius:10px;background:#182238;color:white">
+        <strong id="trRecordStatus" role="status"></strong>
+        <span id="trRecordClock" hidden aria-hidden="true" style="font-variant-numeric:tabular-nums;margin-inline:8px">0:00</span>
+        <button id="trRecordStop" type="button" hidden style="background:#ae2340;color:white;padding:7px 12px;border-radius:8px">■ Stoppa</button>
+      </div>
       <div class="panefoot"><span class="count" id="trCount">0</span><div class="paneactions"><button id="trMic" type="button" aria-label="Record speech" title="Diktera eller lyssna och översätt">🎙️</button><button id="trUseResult" type="button" title="Use the translation as source text">↑ Use result</button><button id="trPaste">Paste</button><button id="trClear">Clear</button></div></div>
     </div>
     <div class="transmid" aria-hidden="true"></div>
@@ -2144,12 +2149,25 @@ function translateLanguageChanged(){
 $("trFrom").onchange=translateLanguageChanged; $("trTo").onchange=translateLanguageChanged;
 $("trSwap").onclick=()=>{ const a=$("trFrom").value; $("trFrom").value=$("trTo").value; $("trTo").value=a; updateTranslateLangUi(); const r=$("trResult"); if(!r.classList.contains("empty")){ $("trInput").value=r.value; $("trCount").textContent=$("trInput").value.length; r.value=""; r.classList.add("empty"); } };
 const mic=$("trMic"); let micRecorder=null;
+const recordPanel=$("trRecordPanel"),recordStatus=$("trRecordStatus"),recordClock=$("trRecordClock"),recordStop=$("trRecordStop");
+function showRecordStatus(message, recording=false){
+  recordPanel.hidden=false;
+  recordStatus.textContent=message;
+  recordClock.hidden=recordStop.hidden=!recording;
+}
+function stopTranslatorRecording(){
+  if(micRecorder?.state!=="recording")return;
+  mic.disabled=true;
+  showRecordStatus("Inspelningen är avslutad. Skriver ut talet…");
+  micRecorder.stop();
+}
+recordStop.onclick=stopTranslatorRecording;
 const micMode=$("trMicMode");
 micMode.addEventListener("close",()=>{
   if(["dictate","translate"].includes(micMode.returnValue))void startTranslatorRecording(micMode.returnValue);
 });
 mic.onclick=()=>{
-  if(micRecorder?.state==="recording"){micRecorder.stop();mic.disabled=true;return;}
+  if(micRecorder?.state==="recording"){stopTranslatorRecording();return;}
   if(!CAN_TRANSLATE_TOOL || $("trGo").disabled || micMode.open)return;
   micMode.returnValue="cancel";micMode.showModal();
 };
@@ -2157,8 +2175,9 @@ async function startTranslatorRecording(mode){
   if(mic.disabled || $("trGo").disabled)return;
   const translate=mode==="translate";
   if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return toast("Microphone recording is unavailable.");
-  mic.disabled=true;let stream,timer,rec; const parts=[];
-  const release=()=>{clearTimeout(timer);stream?.getTracks().forEach(track=>track.stop());};
+  mic.disabled=true;showRecordStatus("Startar mikrofonen… Vänta med att prata.");
+  let stream,timer,ticker,rec; const parts=[];
+  const release=()=>{clearTimeout(timer);clearInterval(ticker);stream?.getTracks().forEach(track=>track.stop());};
   const reset=()=>{release();micRecorder=null;mic.disabled=false;mic.textContent="🎙️";mic.setAttribute("aria-label","Record speech");};
   try{
     stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -2166,9 +2185,9 @@ async function startTranslatorRecording(mode){
     if(!mime)throw Error("Unsupported recording format.");
     rec=new MediaRecorder(stream,{mimeType:mime});micRecorder=rec;
     rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
-    rec.onerror=()=>{rec.onstop=null;reset();toast("Recording interrupted. Please try again.");};
+    rec.onerror=()=>{rec.onstop=null;reset();showRecordStatus("Inspelningen avbröts. Försök igen.");};
     rec.onstop=async()=>{
-      release();mic.disabled=true;mic.textContent="…";
+      release();mic.disabled=true;mic.textContent="…";showRecordStatus("Inspelningen är avslutad. Skriver ut talet…");
       try{
         const blob=new Blob(parts,{type:mime});if(!blob.size)throw Error("No audio recorded.");
         const r=await fetchTimeout("/api/transcribe",{method:"POST",headers:{"Content-Type":mime},body:blob},70000);
@@ -2178,14 +2197,26 @@ async function startTranslatorRecording(mode){
         const lang=LANGS.find(row=>row[2].split("-")[0]===(iso[code]||code));
         $("trInput").value=d.text;$("trCount").textContent=d.text.length;
         if(translate)$("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();
-        if(!translate)return toast("Dikteringen är klar.");
-        if(!lang || (typeof d.confidence==="number" && d.confidence<0.65))return toast("Check the source language, then tap Translate.");
+        if(!translate)return showRecordStatus("Diktering klar – mikrofonen är av.");
+        if(!lang || (typeof d.confidence==="number" && d.confidence<0.65))return showRecordStatus("Mikrofonen är av. Kontrollera källspråket och tryck på Translate.");
+        showRecordStatus("Mikrofonen är av. Översätter…");
         await $("trGo").onclick();
-      }catch(e){toast(e.message||"Could not transcribe the recording.");}finally{reset();}
+        showRecordStatus($("trResult").value?"Översättning klar – mikrofonen är av.":"Mikrofonen är av. Tryck på Translate för att försöka igen.");
+      }catch(e){showRecordStatus("Mikrofonen är av. "+(e.message||"Kunde inte skriva ut talet."));}finally{reset();}
     };
-    rec.start();mic.disabled=false;mic.textContent="⏹";mic.setAttribute("aria-label",translate?"Stoppa och översätt":"Stoppa diktering");toast(translate?"Lyssnar… Tryck på stopp för att översätta.":"Dikterar… Tryck på stopp när du är klar.");
-    timer=setTimeout(()=>{if(rec.state==="recording")rec.stop();},120000);
-  }catch(e){reset();toast(e.name==="NotAllowedError"?"Allow microphone access to record.":e.message);}
+    rec.onstart=()=>{
+      const started=performance.now();
+      recordClock.textContent="0:00";
+      showRecordStatus(translate?"🔴 Spelar in – spela upp ljudet nu":"🔴 Spelar in – börja prata nu",true);
+      mic.setAttribute("aria-label","Spelar in");
+      ticker=setInterval(()=>{
+        const seconds=Math.floor((performance.now()-started)/1000);
+        recordClock.textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
+      },250);
+      timer=setTimeout(stopTranslatorRecording,120000);
+    };
+    rec.start();
+  }catch(e){reset();showRecordStatus(e.name==="NotAllowedError"?"Mikrofonen är av. Tillåt åtkomst för att spela in.":"Mikrofonen kunde inte startas. "+(e.message||"Försök igen."));}
 };
 
 $("trUseResult").onclick=()=>{
