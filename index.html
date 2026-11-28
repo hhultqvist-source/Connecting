@@ -520,7 +520,7 @@ body.chat-only .chat{padding-bottom:8px}
   <div class="splittranslate">
     <div class="transpane source">
       <textarea id="trInput" maxlength="12000" rows="1" placeholder="Type or paste text…" autocorrect="on" autocomplete="off" autocapitalize="sentences" spellcheck="true"></textarea>
-      <div class="panefoot"><span class="count" id="trCount">0</span><div class="paneactions"><button id="trMic" type="button" aria-label="Record speech" title="Record speech and translate to Swedish">🎙️</button><button id="trUseResult" type="button" title="Use the translation as source text">↑ Use result</button><button id="trPaste">Paste</button><button id="trClear">Clear</button></div></div>
+      <div class="panefoot"><span class="count" id="trCount">0</span><div class="paneactions"><button id="trMic" type="button" aria-label="Record speech" title="Diktera eller lyssna och översätt">🎙️</button><button id="trUseResult" type="button" title="Use the translation as source text">↑ Use result</button><button id="trPaste">Paste</button><button id="trClear">Clear</button></div></div>
     </div>
     <div class="transmid" aria-hidden="true"></div>
     <div class="transpane result">
@@ -536,6 +536,14 @@ body.chat-only .chat{padding-bottom:8px}
   <button class="navbtn" data-view="translateView"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h11M11 3l4 4-4 4M20 17H9M13 13l-4 4 4 4"/></svg><span>Translator</span></button>
 </nav>
 
+<dialog id="trMicMode" aria-label="Mikrofon">
+  <form method="dialog">
+    <p>Vad vill du göra?</p>
+    <button value="dictate">Diktera</button>
+    <button value="translate">Lyssna och översätt</button>
+    <button value="cancel" autofocus>Avbryt</button>
+  </form>
+</dialog>
 <dialog id="settings">
   <h3>Settings</h3>
   <p>Saved only in this browser. Without Groq, browser speech recognition is used; without ElevenLabs, the built-in voice is used.</p>
@@ -2136,9 +2144,18 @@ function translateLanguageChanged(){
 $("trFrom").onchange=translateLanguageChanged; $("trTo").onchange=translateLanguageChanged;
 $("trSwap").onclick=()=>{ const a=$("trFrom").value; $("trFrom").value=$("trTo").value; $("trTo").value=a; updateTranslateLangUi(); const r=$("trResult"); if(!r.classList.contains("empty")){ $("trInput").value=r.value; $("trCount").textContent=$("trInput").value.length; r.value=""; r.classList.add("empty"); } };
 const mic=$("trMic"); let micRecorder=null;
-mic.onclick=async()=>{
+const micMode=$("trMicMode");
+micMode.addEventListener("close",()=>{
+  if(["dictate","translate"].includes(micMode.returnValue))void startTranslatorRecording(micMode.returnValue);
+});
+mic.onclick=()=>{
   if(micRecorder?.state==="recording"){micRecorder.stop();mic.disabled=true;return;}
-  if(!CAN_TRANSLATE_TOOL || $("trGo").disabled)return;
+  if(!CAN_TRANSLATE_TOOL || $("trGo").disabled || micMode.open)return;
+  micMode.returnValue="cancel";micMode.showModal();
+};
+async function startTranslatorRecording(mode){
+  if(mic.disabled || $("trGo").disabled)return;
+  const translate=mode==="translate";
   if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return toast("Microphone recording is unavailable.");
   mic.disabled=true;let stream,timer,rec; const parts=[];
   const release=()=>{clearTimeout(timer);stream?.getTracks().forEach(track=>track.stop());};
@@ -2160,12 +2177,13 @@ mic.onclick=async()=>{
         const iso={swe:"sv",eng:"en",nor:"nb",nob:"nb",nno:"nb",no:"nb",dan:"da",fin:"fi",deu:"de",fra:"fr",spa:"es",isl:"is",por:"pt",ita:"it",rus:"ru",ukr:"uk",pol:"pl",est:"et",lav:"lv",lit:"lt",kat:"ka",hye:"hy",tha:"th",hin:"hi",swa:"sw",swh:"sw"};
         const lang=LANGS.find(row=>row[2].split("-")[0]===(iso[code]||code));
         $("trInput").value=d.text;$("trCount").textContent=d.text.length;
-        $("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();
+        if(translate)$("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();
+        if(!translate)return toast("Dikteringen är klar.");
         if(!lang || (typeof d.confidence==="number" && d.confidence<0.65))return toast("Check the source language, then tap Translate.");
         await $("trGo").onclick();
       }catch(e){toast(e.message||"Could not transcribe the recording.");}finally{reset();}
     };
-    rec.start();mic.disabled=false;mic.textContent="⏹";mic.setAttribute("aria-label","Stop and translate");toast("Listening… Tap stop to translate.");
+    rec.start();mic.disabled=false;mic.textContent="⏹";mic.setAttribute("aria-label",translate?"Stoppa och översätt":"Stoppa diktering");toast(translate?"Lyssnar… Tryck på stopp för att översätta.":"Dikterar… Tryck på stopp när du är klar.");
     timer=setTimeout(()=>{if(rec.state==="recording")rec.stop();},120000);
   }catch(e){reset();toast(e.name==="NotAllowedError"?"Allow microphone access to record.":e.message);}
 };
