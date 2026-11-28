@@ -78,6 +78,7 @@ async function handleClaude(req,res){
 
 
 function elevenVoiceId(language,voice){
+  if(voice==="indianEnglish") return "WtIqwF5CWCkaZSGmvsm1";
   if(voice==="french") return "o86w79lw8Y208S2HjL2M";
   if(voice==="goliath") return "K4hJT711dlhBNLYz7I6D";
   if(voice==="character") return "ZaovTqhD16YvmEG2nDUD";
