@@ -176,7 +176,13 @@ header{padding:14px 18px 12px;border-bottom:1px solid var(--line);position:relat
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(229,72,77,.5)}50%{box-shadow:0 0 0 8px rgba(229,72,77,0)}}
 .say.playing{box-shadow:none}
 
-/* ---------- Settings ---------- */
+.transpane.source{display:flex;flex-direction:column}
+.transpane.source #trInput{flex:1 1 0;min-height:0;height:auto;padding-bottom:8px}
+.transpane.source .panefoot{position:static;padding:6px 10px;flex-wrap:wrap}
+.transpane.source .paneactions{flex-wrap:wrap;margin-left:auto}
+#trRecordPanel:not([hidden]){flex:0 1 auto;overflow:auto}
+#trMicMode button{min-height:44px;padding:8px}
+ /* ---------- Settings ---------- */
 dialog{margin:auto;width:min(420px,calc(100% - 32px));background:var(--deep);color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:22px}
 dialog::backdrop{background:rgba(5,8,25,.6);backdrop-filter:blur(4px)}
 dialog h3{font-family:var(--serif);font-weight:400;font-size:26px;margin-bottom:6px}
@@ -2163,8 +2169,12 @@ function stopTranslatorRecording(){
 }
 recordStop.onclick=stopTranslatorRecording;
 const micMode=$("trMicMode");
-micMode.addEventListener("close",()=>{
-  if(["dictate","translate"].includes(micMode.returnValue))void startTranslatorRecording(micMode.returnValue);
+micMode.querySelectorAll("button").forEach(button=>{
+  button.type="button";
+  button.onclick=()=>{
+    micMode.close();
+    if(button.value!=="cancel")void startTranslatorRecording(button.value);
+  };
 });
 mic.onclick=()=>{
   if(micRecorder?.state==="recording"){stopTranslatorRecording();return;}
@@ -2174,7 +2184,7 @@ mic.onclick=()=>{
 async function startTranslatorRecording(mode){
   if(mic.disabled || $("trGo").disabled)return;
   const translate=mode==="translate";
-  if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return toast("Microphone recording is unavailable.");
+  if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder)return showRecordStatus("Mikrofonen är inte tillgänglig. Öppna Connect i Safari och försök igen.");
   mic.disabled=true;showRecordStatus("Startar mikrofonen… Vänta med att prata.");
   let stream,timer,ticker,rec; const parts=[];
   const release=()=>{clearTimeout(timer);clearInterval(ticker);stream?.getTracks().forEach(track=>track.stop());};
@@ -2208,7 +2218,7 @@ async function startTranslatorRecording(mode){
       const started=performance.now();
       recordClock.textContent="0:00";
       showRecordStatus(translate?"🔴 Spelar in – spela upp ljudet nu":"🔴 Spelar in – börja prata nu",true);
-      mic.setAttribute("aria-label","Spelar in");
+      mic.disabled=false;mic.textContent="■ Stoppa";mic.setAttribute("aria-label","Stoppa inspelningen");
       ticker=setInterval(()=>{
         const seconds=Math.floor((performance.now()-started)/1000);
         recordClock.textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
