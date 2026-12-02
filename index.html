@@ -999,9 +999,9 @@ function updatePinUi(){
 $("pinSet")?.addEventListener("click", async () => { $("settings")?.close(); await createPin(); });
 $("pinRemove")?.addEventListener("click", () => { store.del(PIN_KEY); store.del(LOCK_KEY); updatePinUi(); toast("PIN borttagen."); });
 
-function toast(msg){
-  const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3200);
+function toast(msg, target = "toast"){
+  const t = $(target); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t.hideTimer); t.hideTimer = setTimeout(() => t.classList.remove("show"), 3200);
 }
 
 /* ---------- Settings ---------- */
@@ -2857,6 +2857,7 @@ rtcInit();
 <section id="translationArchive" hidden role="dialog" aria-modal="true" aria-labelledby="archiveTitle">
  <div class="archive-head"><button class="iconbtn" id="archiveClose" aria-label="Back to Connecting">←</button><div><h2 id="archiveTitle">My translations</h2><p id="archiveStatus" role="status">New translations are saved automatically.</p></div></div>
  <div class="archive-scroll"><div id="archiveList"></div></div>
+ <div class="toast" id="archiveToast" role="status"></div>
 </section>
 <script>
 (() => {
@@ -2913,8 +2914,8 @@ rtcInit();
     copy.type="button";copy.setAttribute("aria-label","Copy saved translation");
     copy.onclick=async(event)=>{
       event.preventDefault();event.stopPropagation();
-      try{await navigator.clipboard.writeText(row.translated_text);toast("Translation copied");}
-      catch{toast("Open the saved text and select it to copy.");}
+      try{await navigator.clipboard.writeText(row.translated_text);toast("Translation copied.", "archiveToast");}
+      catch{toast("Open the saved text and select it to copy.", "archiveToast");}
     };
     meta.append(copy);
     download.onclick=()=>{
