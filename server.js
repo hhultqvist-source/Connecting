@@ -84,7 +84,7 @@ function elevenVoiceId(language,voice){
   if(voice==="character") return "ZaovTqhD16YvmEG2nDUD";
   if(voice==="henrik") return "zU68sM74Du1jMAfSIcft";
   if(voice==="custom") return "qRRCpZ9846Z3NiCRzdQ5";
-  if(language==="Norwegian") return "i4PEHCSo27zMoz3IwmXu";
+  if(language==="Norwegian"||language==="Trønder") return "i4PEHCSo27zMoz3IwmXu";
   if(language==="English") return "IjcOp0ob3Kk57Dl2uzA0";
   if(language==="Thai") return "3SQTl9c6zS9vh1r8maCI";
   return process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
@@ -103,7 +103,7 @@ function elevenSpeechRequest(text,language,voice){
   if(language==="Norwegian"&&voice==="tronder")text=tronderSpeechText(text);
   if(language==="Swahili") return {text,model_id:"eleven_v3",language_code:"sw"};
   if(language==="Thai") return {text,model_id:"eleven_v3",language_code:"th"};
-  if(language==="Norwegian") return {text,model_id:"eleven_flash_v2_5",language_code:"no"};
+  if(language==="Norwegian"||language==="Trønder") return {text,model_id:"eleven_flash_v2_5",language_code:"no"};
   return {text,model_id:"eleven_multilingual_v2"};
 }
 
