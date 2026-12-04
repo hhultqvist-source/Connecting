@@ -90,7 +90,17 @@ function elevenVoiceId(language,voice){
   return process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
 }
 
-function elevenSpeechRequest(text,language){
+function tronderSpeechText(text){
+  const words={jeg:"æ",ikke:"itj",hva:"ka",hvorfor:"koffor",hvordan:"koss",hvem:"kæm",mener:"meine"};
+  return text.replace(/https?:\/\/\S+|(?<![\p{L}\p{N}@_.-])(?:jeg|ikke|hva|hvorfor|hvordan|hvem|mener)(?![\p{L}\p{N}@_-])/giu,word=>{
+    const dialect=words[word.toLowerCase()];
+    if(!dialect)return word;
+    if(word===word.toUpperCase())return dialect.toUpperCase();
+    return word[0]===word[0].toUpperCase()?dialect[0].toUpperCase()+dialect.slice(1):dialect;
+  });
+}
+function elevenSpeechRequest(text,language,voice){
+  if(language==="Norwegian"&&voice==="tronder")text=tronderSpeechText(text);
   if(language==="Swahili") return {text,model_id:"eleven_v3",language_code:"sw"};
   if(language==="Thai") return {text,model_id:"eleven_v3",language_code:"th"};
   if(language==="Norwegian") return {text,model_id:"eleven_flash_v2_5",language_code:"no"};
@@ -112,7 +122,7 @@ async function handleTTS(req,res){
   try{
     const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
       method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
-      body:JSON.stringify(elevenSpeechRequest(text,language))
+      body:JSON.stringify(elevenSpeechRequest(text,language,requestedVoice))
     });
     if(!upstream.ok){ const err=await upstream.text().catch(()=>""); res.writeHead(upstream.status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}); return res.end(JSON.stringify({message:"Voice generation failed.",detail:err.slice(0,300)})); }
     const audio=Buffer.from(await upstream.arrayBuffer());
@@ -140,10 +150,11 @@ async function handleVoiceVideo(req,res){
   if(!text){res.writeHead(400,{"Content-Type":"application/json"});return res.end(JSON.stringify({message:"Missing text."}));}
   const id=Date.now()+"-"+Math.random().toString(36).slice(2), mp3=path.join(os.tmpdir(),id+".mp3"), mp4=path.join(os.tmpdir(),id+".mp4");
   try{
-    const voiceId=elevenVoiceId(language,String(body.voice||"henrik"));
+    const requestedVoice=String(body.voice||"henrik");
+    const voiceId=elevenVoiceId(language,requestedVoice);
     const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
       method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
-      body:JSON.stringify(elevenSpeechRequest(text,language))
+      body:JSON.stringify(elevenSpeechRequest(text,language,requestedVoice))
     });
     if(!upstream.ok) throw new Error("Voice generation failed.");
     fs.writeFileSync(mp3,Buffer.from(await upstream.arrayBuffer()));
