@@ -119,7 +119,12 @@ const tronderPronunciation = new Map(Object.entries({
   mann:"mænnj", mannj:"mænnj", mænn:"mænnj",
   ball:"ballj", ballan:"balljan", fjellan:"fjelljan",
   hund:"honnj", hundan:"honnjan", ull:"ollj",
-  redd:"reddj", svett:"svettj", sveitt:"svettj"
+  redd:"reddj", svett:"svettj", sveitt:"svettj",
+  kveld:"kvellj", kvell:"kvellj", kvelden:"kvelljn",
+  vann:"vannj", fjell:"fjellj", all:"allj", snill:"snillj",
+  full:"fullj", gull:"gullj", tull:"tullj", vill:"villj", kald:"kallj",
+  land:"lannj", sand:"sannj", tann:"tannj", venn:"vennj", munn:"munnj",
+  hunden:"honnjn", mannen:"mænnjn", ballen:"balljn"
 }));
 
 function pronounceTronder(text){

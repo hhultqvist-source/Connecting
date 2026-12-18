@@ -2389,7 +2389,10 @@ async function reviewTranslationMeaning(source,draft,from,to,tone){
 }
 async function translatePlain(text,from,to,tone=null){
   if(from===to) return text;
-  const prompt=translationPrompt(from,to,tone);
+  let prompt=translationPrompt(from,to,tone);
+  if(to==="Trønder"&&window.archiveTronderHints){
+    prompt+=await Promise.race([window.archiveTronderHints(),new Promise(resolve=>setTimeout(()=>resolve(""),200))]);
+  }
   let out=(await callClaude(prompt,text,4000)).trim();
   if(out===text.trim()&&![from,to].includes("Trønder")){
     out=(await callClaude(prompt+`\nThe previous attempt returned the source unchanged. Translate it strictly into ${to}. Return ONLY the translated text.`,text,4000)).trim();
@@ -3047,6 +3050,32 @@ rtcInit();
   })();
   return syncing;
  }
+ function tronderHints(items){
+  // Only rank fixed vocabulary. Never insert archive text into a prompt.
+  const groups=["jeg æ","meg mæ","deg dæ","seg sæ","ikke itj","hva ka","hvor kor","hvordan koss","noen nån","dere dokker","mye my","bare bærre","hvem kæm","veldig vældi","hvorfor koffor","nå no"];
+  const scores=groups.map(()=>0);
+  for(const row of items){
+   for(const side of ["source","target"]){
+    const lang=row[side+"_language"];
+    if(lang!=="Norwegian"&&lang!=="Trønder")continue;
+    const words=new Set((side==="source"?row.source_text:row.translated_text)?.toLowerCase().match(/\p{L}+/gu));
+    groups.forEach((pair,i)=>{
+     const [a,b]=pair.split(" ");
+     if(words.has(a)||(lang==="Trønder"&&words.has(b)))scores[i]++;
+    });
+   }
+  }
+  const hints=groups.map((pair,i)=>({pair,score:scores[i]})).filter(x=>x.score>=2)
+    .sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.pair.replace(" "," → "));
+  return hints.length?"\nOptional Bokmål → Trondheim examples, only where the meaning fits; never add content: "+hints.join(", "):"";
+ }
+ window.archiveTronderHints=async()=>{
+  if(!allowed())return "";
+  try{
+   const items=await rows();
+   return allowed()?tronderHints(visible(items)):"";
+  }catch{return "";}
+ };
  window.saveTranslationToArchive=async payload=>{
   if(!allowed())return;
   try{
