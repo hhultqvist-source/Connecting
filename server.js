@@ -114,7 +114,26 @@ const speechLanguages=new Map(Object.entries({
   Georgian:"ka",Armenian:"hy",Thai:"th",Hindi:"hi",Swahili:"sw"
 }));
 
+// Spoken forms only: keep the translator's spelling and grammar in the UI.
+const tronderPronunciation = new Map(Object.entries({
+  mann:"mænnj", mannj:"mænnj", mænn:"mænnj",
+  ball:"ballj", ballan:"balljan", fjellan:"fjelljan",
+  hund:"honnj", hundan:"honnjan", ull:"ollj",
+  redd:"reddj", svett:"svettj", sveitt:"svettj"
+}));
+
+function pronounceTronder(text){
+  // Skip addresses, URLs and handles; never rewrite parts of compound words.
+  return text.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|[#@][\p{L}\p{N}_]+|[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/giu,word=>{
+    const spoken=tronderPronunciation.get(word.toLowerCase());
+    if(!spoken)return word;
+    if(word===word.toUpperCase())return spoken.toUpperCase();
+    return word[0]===word[0].toUpperCase()?spoken[0].toUpperCase()+spoken.slice(1):spoken;
+  });
+}
+
 async function generateSpeech(key,voiceId,text,language,voice){
+  if(language==="Trønder")text=pronounceTronder(text);
   async function request(payload){
     const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
       method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
