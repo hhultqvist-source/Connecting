@@ -107,6 +107,37 @@ function elevenSpeechRequest(text,language,voice){
   return {text,model_id:"eleven_multilingual_v2"};
 }
 
+const speechLanguages=new Map(Object.entries({
+  Swedish:"sv",English:"en",Norwegian:"no","Trønder":"no",Russian:"ru",French:"fr",
+  Ukrainian:"uk",Danish:"da",Finnish:"fi",German:"de",Spanish:"es",Icelandic:"is",
+  Portuguese:"pt",Italian:"it",Polish:"pl",Estonian:"et",Latvian:"lv",Lithuanian:"lt",
+  Georgian:"ka",Armenian:"hy",Thai:"th",Hindi:"hi",Swahili:"sw"
+}));
+
+async function generateSpeech(key,voiceId,text,language,voice){
+  async function request(payload){
+    const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
+      method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)
+    });
+    const audio=upstream.ok ? Buffer.from(await upstream.arrayBuffer()) : null;
+    if(upstream.ok && !audio.length)throw Error("Empty speech response");
+    return {upstream,audio,model:payload.model_id};
+  }
+  if(voice==="henrik"){
+    try{
+      const result=await request({text,model_id:"eleven_v4",language_code:speechLanguages.get(language)});
+      const {upstream}=result;
+      // Switching models cannot fix a bad key or a rate limit.
+      if(upstream.ok || [401,429].includes(upstream.status))return result;
+      await upstream.body?.cancel();
+    }catch{
+      // Retry the complete text once with the previous model on transport failure.
+    }
+  }
+  return request(elevenSpeechRequest(text,language,voice));
+}
+
 async function handleTTS(req,res){
   const key=process.env.ELEVENLABS_API_KEY;
   if(!key){ res.writeHead(503,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}); return res.end(JSON.stringify({message:"Voice service is not configured."})); }
@@ -120,13 +151,9 @@ async function handleTTS(req,res){
   const requestedVoice=String(body.voice||"standard");
   const voiceId=elevenVoiceId(language,requestedVoice);
   try{
-    const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
-      method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
-      body:JSON.stringify(elevenSpeechRequest(text,language,requestedVoice))
-    });
+    const {upstream,audio,model}=await generateSpeech(key,voiceId,text,language,requestedVoice);
     if(!upstream.ok){ const err=await upstream.text().catch(()=>""); res.writeHead(upstream.status,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}); return res.end(JSON.stringify({message:"Voice generation failed.",detail:err.slice(0,300)})); }
-    const audio=Buffer.from(await upstream.arrayBuffer());
-    res.writeHead(200,{"Content-Type":"audio/mpeg","Content-Length":audio.length,"Cache-Control":"no-store"}); return res.end(audio);
+    res.writeHead(200,{"X-Speech-Model":model,"Content-Type":"audio/mpeg","Content-Length":audio.length,"Cache-Control":"no-store"}); return res.end(audio);
   }catch(err){ res.writeHead(502,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}); return res.end(JSON.stringify({message:"Voice service could not be reached."})); }
 }
 
@@ -152,12 +179,9 @@ async function handleVoiceVideo(req,res){
   try{
     const requestedVoice=String(body.voice||"henrik");
     const voiceId=elevenVoiceId(language,requestedVoice);
-    const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
-      method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
-      body:JSON.stringify(elevenSpeechRequest(text,language,requestedVoice))
-    });
+    const {upstream,audio,model}=await generateSpeech(key,voiceId,text,language,requestedVoice);
     if(!upstream.ok) throw new Error("Voice generation failed.");
-    fs.writeFileSync(mp3,Buffer.from(await upstream.arrayBuffer()));
+    fs.writeFileSync(mp3,audio);
     const artwork=path.join(root,"voice-video-bg.png");
     // Explicit audio duration prevents low-fps buffering from adding a silent tail.
     const duration=await new Promise((resolve,reject)=>execFile(ffmpegPath,["-hide_banner","-threads","1","-i",mp3,"-f","null","-"],{timeout:30000},(e,stdout,stderr)=>{
@@ -170,7 +194,7 @@ async function handleVoiceVideo(req,res){
     await new Promise((resolve,reject)=>execFile(ffmpegPath,["-hide_banner","-loglevel","error","-nostats","-y","-threads","1","-loop","1","-framerate","1","-i",artwork,"-i",mp3,"-filter_threads","1","-filter_complex_threads","1","-filter_complex",voiceVideoFilter(videoDuration),"-map","[video]","-map","[audio]","-r","30","-c:v","libx264","-threads","2","-preset","veryfast","-tune","stillimage","-profile:v","baseline","-level:v","3.1","-bf","0","-g","60","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-t",videoDuration,"-video_track_timescale","90000","-movflags","+faststart",mp4],{timeout:120000,maxBuffer:1024*1024},(e,stdout,stderr)=>{if(e){console.error("voice-video ffmpeg:",stderr||e.message);reject(e)}else resolve()}));
     const video=fs.readFileSync(mp4);
     console.info("voice-video generated",JSON.stringify({audioSeconds:Number(duration),videoSeconds:Number(videoDuration),fps:30,animated:true,bytes:video.length}));
-    res.writeHead(200,{"Content-Type":"video/mp4","Content-Length":video.length,"Content-Disposition":"attachment; filename=\"incoming-voice-message.mp4\"","Cache-Control":"no-store"});
+    res.writeHead(200,{"X-Speech-Model":model,"Content-Type":"video/mp4","Content-Length":video.length,"Content-Disposition":"attachment; filename=\"incoming-voice-message.mp4\"","Cache-Control":"no-store"});
     res.end(video);
   }catch(e){console.error("voice-video error:",JSON.stringify({message:e?.message,code:e?.code,signal:e?.signal,killed:e?.killed}));res.writeHead(502,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify({message:"Could not create voice video."}));}
   finally{try{fs.unlinkSync(mp3)}catch{} try{fs.unlinkSync(mp4)}catch{}}
