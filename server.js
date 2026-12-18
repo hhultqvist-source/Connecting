@@ -139,14 +139,32 @@ function pronounceTronder(text){
 
 async function generateSpeech(key,voiceId,text,language,voice){
   if(language==="Trønder")text=pronounceTronder(text);
-  async function request(payload){
-    const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
+  async function request(payload,speaker=voiceId){
+    const upstream=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(speaker)+"?output_format=mp3_44100_128",{
       method:"POST",headers:{"xi-api-key":key,"content-type":"application/json","accept":"audio/mpeg"},
       body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)
     });
     const audio=upstream.ok ? Buffer.from(await upstream.arrayBuffer()) : null;
     if(upstream.ok && !audio.length)throw Error("Empty speech response");
     return {upstream,audio,model:payload.model_id};
+  }
+  if(language==="Trønder" && voice==="henrik"){
+    // Profile C: keep the Norwegian accent and timing, blend in Henrik's intonation.
+    const source=await request(elevenSpeechRequest(text,language,"standard"),elevenVoiceId(language,"standard"));
+    if(!source.upstream.ok)return source;
+    const model="eleven_voice_changer_v2";
+    const form=new FormData();
+    form.append("audio",new Blob([source.audio],{type:"audio/mpeg"}),"source.mp3");
+    form.append("model_id",model);
+    form.append("accent_strength","0");
+    form.append("melody_strength","0.55");
+    form.append("cadence_strength","0");
+    const upstream=await fetch("https://api.elevenlabs.io/v1/speech-to-speech/"+encodeURIComponent(voiceId),{
+      method:"POST",headers:{"xi-api-key":key},body:form,signal:AbortSignal.timeout(90000)
+    });
+    const audio=upstream.ok ? Buffer.from(await upstream.arrayBuffer()) : null;
+    if(upstream.ok && !audio.length)throw Error("Empty converted speech");
+    return {upstream,audio,model};
   }
   if(voice==="henrik"){
     try{
