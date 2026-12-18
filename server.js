@@ -208,9 +208,36 @@ async function transcribeRecording(req,res){
   }catch{return reply(502,{message:"Could not transcribe the recording."});}finally{transcriptionsInFlight--;}
 }
 
+// Single-use credentials only. Bound issuance even across different clients.
+const tokenTimes=[];
+async function liveToken(req,res){
+  const reply=(status,data={})=>{
+    res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});
+    res.end(JSON.stringify(data));
+  };
+  if(req.headers.origin!=="https://"+req.headers.host || req.headers["x-connecting"]!=="dictate")
+    return reply(403);
+  const key=process.env.ELEVENLABS_API_KEY;
+  if(!key)return reply(503);
+  const now=Date.now();
+  while(tokenTimes.length && tokenTimes[0]<now-60000)tokenTimes.shift();
+  if(tokenTimes.length>=12)return reply(429);
+  tokenTimes.push(now);
+  try{
+    const r=await fetch("https://api.elevenlabs.io/v1/single-use-token/realtime_scribe",{
+      method:"POST",headers:{"xi-api-key":key},signal:AbortSignal.timeout(6000)
+    });
+    if(!r.ok)return reply(502);
+    const {token}=await r.json();
+    if(!token || typeof token!=="string")return reply(502);
+    reply(200,{token});
+  }catch{reply(502);}
+}
+
 http.createServer((req,res)=>{
   const url = new URL(req.url, "http://localhost");
   let pathname = decodeURIComponent(url.pathname);
+  if(pathname==="/api/live-token" && req.method==="POST")return liveToken(req,res);
   if(pathname==="/api/transcribe" && req.method==="POST")return transcribeRecording(req,res);
   if (pathname === "/api/claude" && req.method === "POST") {
     return handleClaude(req,res);
