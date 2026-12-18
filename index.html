@@ -427,6 +427,10 @@ body.chat-only .chat{padding-bottom:8px}
   #chatView .composer.composer-expanded .field{height:min(290px,36dvh)!important}
   #chatView .composer.composer-expanded #input{font-size:16px!important;line-height:1.42!important;padding:4px 5px!important;text-align:left!important}
 }
+#translateView .result .paneactions{min-width:0;flex:1;gap:4px}
+#translateView .result .paneactions button{padding-inline:6px}
+#translateView .result #trVoice{min-width:0;max-width:128px;flex:1;padding-left:5px;padding-right:17px}
+@media(max-width:370px){#translateView .result .paneactions button{padding-inline:4px}#trResultLang{display:none}}
 </style>
 </head>
 <body>
@@ -536,7 +540,7 @@ body.chat-only .chat{padding-bottom:8px}
     <div class="transmid" aria-hidden="true"></div>
     <div class="transpane result">
       <textarea class="transresult empty" id="trResult" maxlength="12000" rows="1" placeholder="Your translation will appear here." autocorrect="on" autocomplete="off" autocapitalize="sentences" spellcheck="true"></textarea>
-      <div class="panefoot"><span class="count" id="trResultLang">🇷🇺</span><div class="paneactions"><select id="trVoice" aria-label="Voice"><option value="standard">Voice</option><option value="henrik">Henrik</option><option value="custom">Valfri</option><option value="character">Character</option><option value="goliath">Goliath</option><option value="french">French</option><option value="indianEnglish">Indian English</option></select><button id="trListen">Listen</button><button id="trSendVoice">Send</button><button id="trVideoVoice">Video</button><button id="trCopy">Copy</button></div></div>
+      <div class="panefoot"><span class="count" id="trResultLang">🇷🇺</span><div class="paneactions"><select id="trVoice" aria-label="Voice"><option value="standard">Voice</option><option value="henrik">Henrik</option><option value="henrikSing">🎤 Henrik Sing</option><option value="custom">Valfri</option><option value="character">Character</option><option value="goliath">Goliath</option><option value="french">French</option><option value="indianEnglish">Indian English</option></select><button id="trListen">Listen</button><button id="trSendVoice">Send</button><button id="trVideoVoice">Video</button><button id="trCopy">Copy</button></div></div>
     </div>
   </div>
 </section>
@@ -573,6 +577,9 @@ body.chat-only .chat{padding-bottom:8px}
     </select>
     <p id="trToneHint"></p>
     <p style="font-size:12px;margin:8px 0 0">Applies to Translate only. Meaning, facts and emotional intensity are preserved.</p>
+    <label for="songStyle">Henrik Sing · Music style</label>
+    <select id="songStyle"><option>Ballad</option><option>Pop</option><option>Rock</option><option>Country</option></select>
+    <p style="font-size:12px;margin:8px 0 0">Solo vocals · up to 240 characters. Listen creates a song. Send and Video use the same take.</p>
   </section>
   <label>Claude API key <span>(required)</span></label>
   <input id="kClaude" type="password" autocomplete="off" placeholder="sk-ant-…">
@@ -1128,7 +1135,9 @@ function updateTranslationToneHint(){
   $("trToneHint").textContent=TRANSLATION_TONES[validTranslationTone($("trTone").value)].hint;
 }
 $("trTone").addEventListener("change",updateTranslationToneHint);
+let songStyle=store.get("connecting-song-style")||"Ballad";
 function openSettings(){
+  $("songStyle").value=songStyle;
   $("trTone").value=translationTone;
   updateTranslationToneHint();
   updatePinUi();
@@ -1142,7 +1151,7 @@ $("settingsBtn").onclick=openSettings;
 
 $("cancelKeys").onclick = () => $("settings").close();
 $("saveKeys").onclick = () => {
-  if(CAN_TRANSLATE_TOOL){translationTone=validTranslationTone($("trTone").value);store.set(TRANSLATION_TONE_KEY,translationTone);}
+  if(CAN_TRANSLATE_TOOL){songStyle=$("songStyle").value;store.set("connecting-song-style",songStyle);translationTone=validTranslationTone($("trTone").value);store.set(TRANSLATION_TONE_KEY,translationTone);}
   KEYS = { claude:$("kClaude").value.trim(), groq:$("kGroq").value.trim(),
            eleven:$("kEleven").value.trim(), voice:$("kVoice").value.trim() || DEFAULT_KEYS.voice };
   try { localStorage.setItem("tolk-keys", JSON.stringify(KEYS)); } catch {}
@@ -2419,12 +2428,41 @@ $("trGo").onclick=async()=>{
   finally{ btn.disabled=false; btn.textContent=t("translateAction"); }
 };
 $("trResult").addEventListener("input",()=>{ $("trResult").classList.toggle("empty",!$("trResult").value.trim()); });
-let translatorVoiceAudio=null;
+let translatorVoiceAudio=null, songTake=null, pendingSong=null;
+function voiceSelection(){
+  const voice=$("trVoice").value;
+  return {text:$("trResult").value.trim(),language:$("trTo").value,voice,style:voice==="henrikSing"?songStyle:undefined};
+}
+function matchesTake(take,q){
+  return take && take.text===q.text && take.voice===q.voice && take.language===q.language && take.style===q.style;
+}
+async function prepareSong(q){
+  if(q.text.length>240)throw Error("Henrik Sing: use up to 240 characters.");
+  if(matchesTake(songTake,q))return songTake;
+  if(pendingSong){
+    if(matchesTake(pendingSong,q))return pendingSong.promise;
+    throw Error("Please wait for the current song.");
+  }
+  const promise=(async()=>{
+    const res=await fetch("/api/tts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(q)});
+    if(!res.ok)throw Error((await res.json().catch(()=>({}))).message||"Could not create song.");
+    const songId=res.headers.get("X-Song-Id");
+    if(!songId)throw Error("Song unavailable. Please try again.");
+    return songTake={...q,songId,blob:await res.blob()};
+  })();
+  pendingSong={...q,promise};
+  try{return await promise;}finally{pendingSong=null;}
+}
+$("trVoice").onchange=()=>{
+  if(current?.btn===$("trListen"))current.stop();
+  if($("trVoice").value==="henrikSing")toast(songStyle+" · Listen to create a song (max 240 characters).");
+};
 $("trSendVoice").onclick=async()=>{
   const text=$("trResult").value.trim(), language=$("trTo").value, voice=$("trVoice")?.value||"standard";
   if(!text || $("trResult").classList.contains("empty")) return;
-  if(!translatorVoiceAudio?.blob || translatorVoiceAudio.text!==text || translatorVoiceAudio.language!==language || translatorVoiceAudio.voice!==voice) return toast("Listen first to prepare this audio file.");
-  const file=new File([translatorVoiceAudio.blob],voice==="henrik"?"Henrik-"+language+"-voice.mp3":voice==="custom"?"Valfri-"+language+"-voice.mp3":voice==="character"?"Character-"+language+"-voice.mp3":voice==="indianEnglish"?"Indian-English-"+language+"-voice.mp3":voice==="french"?"French-"+language+"-voice.mp3":voice==="goliath"?"Goliath-"+language+"-voice.mp3":language+"-translation.mp3",{type:translatorVoiceAudio.blob.type||"audio/mpeg"});
+  const take=voice==="henrikSing"?songTake:translatorVoiceAudio;
+  if(!matchesTake(take,voiceSelection()))return toast("Listen first to prepare this audio file.");
+  const file=new File([take.blob],voice==="henrikSing"?"Henric-Sing.mp3":voice==="henrik"?"Henrik-"+language+"-voice.mp3":voice==="custom"?"Valfri-"+language+"-voice.mp3":voice==="character"?"Character-"+language+"-voice.mp3":voice==="indianEnglish"?"Indian-English-"+language+"-voice.mp3":voice==="french"?"French-"+language+"-voice.mp3":voice==="goliath"?"Goliath-"+language+"-voice.mp3":language+"-translation.mp3",{type:take.blob.type||"audio/mpeg"});
   try{
     if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))) await navigator.share({files:[file]});
     else{
@@ -2438,9 +2476,13 @@ $("trVideoVoice").onclick=async()=>{
   if($("trResult").classList.contains("empty") || !$("trResult").value.trim()) return;
   const btn=$("trVideoVoice"), original=btn.textContent; btn.disabled=true; btn.textContent="Creating…";
   try{
-    const res=await fetch("/api/voice-video",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:$("trResult").value.trim(),language:$("trTo").value,voice:$("trVoice").value})});
+    const q=voiceSelection(), song=q.voice==="henrikSing"?await prepareSong(q):null;
+    if(!matchesTake(q,voiceSelection()))return;
+    if(song && current?.btn===$("trListen"))current.stop();
+    const res=await fetch("/api/voice-video",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({...q,songId:song?.songId})});
+    if(res.status===410 && song===songTake)songTake=null;
     if(!res.ok){let msg="Could not create voice video.";try{const d=await res.json();if(d.message)msg=d.message}catch{}throw new Error(msg)}
-    const blob=await res.blob(), file=new File([blob],"incoming-voice-message.mp4",{type:"video/mp4"}), url=URL.createObjectURL(blob);
+    const blob=await res.blob(), file=new File([blob],song?"Henric-Sing.mp4":"incoming-voice-message.mp4",{type:"video/mp4"}), url=URL.createObjectURL(blob);
     const preview=document.createElement("div"); preview.style.cssText="position:fixed;inset:0;z-index:9999;background:#030711;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:16px";
     const video=document.createElement("video"); video.src=url; video.controls=true; video.playsInline=true; video.style.cssText="width:min(72vw,360px);max-height:70vh;border-radius:22px;background:#07132f";
     const actions=document.createElement("div"); actions.style.cssText="display:flex;gap:12px";
@@ -2489,10 +2531,19 @@ $("trListen").onclick=async()=>{
   if(current?.btn===btn){ if(current.resume) await current.resume(); else {current.stop(); current=null;} return; }
   const original=btn.textContent; btn.disabled=true; btn.textContent="Loading…";
   try{
-    const voiceRequest={text:$("trResult").value.trim(),language:$("trTo").value,voice:$("trVoice")?.value||"standard"};
-    const res=await fetch("/api/tts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(voiceRequest)});
-    if(!res.ok){ let msg="Could not generate voice."; try{const d=await res.json(); if(d.message) msg=d.message;}catch{} throw new Error(msg); }
-    const blob=await res.blob(); translatorVoiceAudio={blob,...voiceRequest}; const url=URL.createObjectURL(blob);
+    const voiceRequest=voiceSelection();
+    let blob;
+    if(voiceRequest.voice==="henrikSing"){
+      btn.textContent="Singing…";
+      ({blob}=await prepareSong(voiceRequest));
+    }else{
+      const res=await fetch("/api/tts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(voiceRequest)});
+      if(!res.ok)throw Error((await res.json().catch(()=>({}))).message||"Could not generate voice.");
+      blob=await res.blob();
+      translatorVoiceAudio={blob,...voiceRequest};
+    }
+    if(!matchesTake(voiceRequest,voiceSelection())){btn.disabled=false;btn.textContent="Listen";return;}
+    const url=URL.createObjectURL(blob);
     if(!translatorAudioPlayer){
       translatorAudioPlayer=document.createElement("audio");
       translatorAudioPlayer.setAttribute("playsinline","");
