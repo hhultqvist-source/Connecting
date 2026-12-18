@@ -180,6 +180,65 @@ async function generateSpeech(key,voiceId,text,language,voice){
   return request(elevenSpeechRequest(text,language,voice));
 }
 
+// Keep the exact take for video, bounded in memory and never written to the archive.
+const songs=new Map();
+const songStyles=new Set(["Ballad","Pop","Rock","Country"]);
+let singing=false, songStarts=[];
+async function sing(key,body,res){
+  const fail=(status,message)=>{
+    res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});
+    res.end(JSON.stringify({message}));
+  };
+  const lyrics=String(body.text||"").trim();
+  if(lyrics.length>240)return fail(400,"Henrik Sing: use up to 240 characters.");
+  if(!songStyles.has(body.style)||!speechLanguages.has(body.language))return fail(400,"Choose a music style and language.");
+  const now=Date.now();
+  songStarts=songStarts.filter(t=>now-t<3600000);
+  if(singing||songStarts.length>=10)return fail(429,"Song service busy or hourly limit reached. Try later.");
+  singing=true;
+  songStarts.push(now);
+  let stage="compose";
+  try{
+    const chunk={
+      text:"[Verse]\n"+lyrics,
+      duration_ms:Math.min(40000,Math.max(10000,Math.ceil(lyrics.length/6+2)*1000)),
+      positive_styles:["solo male vocal","a cappella","clear melodic "+body.style+" singing",body.language==="Trønder"?"Norwegian vocals":body.language+" vocals","dry close microphone"],
+      negative_styles:["instruments","backing vocals","spoken word","reverb"]
+    };
+    const headers={"xi-api-key":key,accept:"audio/mpeg"};
+    const music=await fetch("https://api.elevenlabs.io/v1/music",{
+      method:"POST",headers:{...headers,"content-type":"application/json"},
+      body:JSON.stringify({model_id:"music_v2_5",composition_plan:{chunks:[chunk]}}),
+      signal:AbortSignal.timeout(120000)
+    });
+    if(!music.ok){
+      console.warn("Song composition status",music.status);
+      await music.body?.cancel();
+      return fail(502,"Could not compose the song. Try a shorter original message.");
+    }
+    const source=await music.blob();
+    if(!source.size)throw Error();
+    stage="convert";
+    const form=new FormData();
+    form.append("audio",source,"song.mp3");
+    form.append("model_id","eleven_voice_changer_v2");
+    form.append("voice_changer_mode","singing");
+    const result=await fetch("https://api.elevenlabs.io/v1/speech-to-speech/"+elevenVoiceId(body.language,"henrik"),{
+      method:"POST",headers,body:form,signal:AbortSignal.timeout(90000)
+    });
+    if(!result.ok){await result.body?.cancel();throw Error();}
+    const audio=Buffer.from(await result.arrayBuffer());
+    if(!audio.length)throw Error();
+    const id=require("crypto").randomUUID();
+    songs.set(id,audio);
+    setTimeout(()=>songs.delete(id),30*60*1000).unref();
+    res.writeHead(200,{"X-Song-Id":id,"Content-Type":"audio/mpeg","Cache-Control":"no-store"});
+    res.end(audio);
+  }catch{
+    fail(502,stage==="compose"?"Song creation failed. Please try again.":"Could not convert the song to Henrik’s voice.");
+  }finally{singing=false;}
+}
+
 async function handleTTS(req,res){
   const key=process.env.ELEVENLABS_API_KEY;
   if(!key){ res.writeHead(503,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}); return res.end(JSON.stringify({message:"Voice service is not configured."})); }
@@ -190,6 +249,7 @@ async function handleTTS(req,res){
   const language=String(body.language||"");
   if(!text){ res.writeHead(400,{"Content-Type":"application/json"}); return res.end(JSON.stringify({message:"Missing text."})); }
   // ElevenLabs' multilingual model speaks the supplied target-language text directly.
+  if(body.voice==="henrikSing")return sing(key,body,res);
   const requestedVoice=String(body.voice||"standard");
   const voiceId=elevenVoiceId(language,requestedVoice);
   try{
@@ -220,9 +280,16 @@ async function handleVoiceVideo(req,res){
   const id=Date.now()+"-"+Math.random().toString(36).slice(2), mp3=path.join(os.tmpdir(),id+".mp3"), mp4=path.join(os.tmpdir(),id+".mp4");
   try{
     const requestedVoice=String(body.voice||"henrik");
-    const voiceId=elevenVoiceId(language,requestedVoice);
-    const {upstream,audio,model}=await generateSpeech(key,voiceId,text,language,requestedVoice);
-    if(!upstream.ok) throw new Error("Voice generation failed.");
+    let audio,model;
+    if(requestedVoice==="henrikSing"){
+      audio=songs.get(body.songId);
+      if(!audio){res.writeHead(410,{"Content-Type":"application/json"});return res.end(JSON.stringify({message:"Song expired. Tap Listen again."}));}
+      model="henrikSing";
+    }else{
+      const speech=await generateSpeech(key,elevenVoiceId(language,requestedVoice),text,language,requestedVoice);
+      if(!speech.upstream.ok)throw new Error("Voice generation failed.");
+      ({audio,model}=speech);
+    }
     fs.writeFileSync(mp3,audio);
     const artwork=path.join(root,"voice-video-bg.png");
     // Explicit audio duration prevents low-fps buffering from adding a silent tail.
