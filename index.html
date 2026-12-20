@@ -695,7 +695,8 @@ const LANGS = [
   ["Armenian","Armeniska","hy-AM","armeniska"],
   ["Thai","Thailändska","th-TH","thailändska"],
   ["Hindi","Hindi","hi-IN","hindi"],
-  ["Swahili","Swahili","sw-KE","swahili"]
+  ["Swahili","Swahili","sw-KE","swahili"],
+  ["Somali","Somaliska","so-SO","somaliska"]
 ];
 const L = Object.fromEntries(LANGS.map(([v,n,c,sv]) => [v,{name:v,code:c,sv:v.toLowerCase()}]));
 
@@ -2130,7 +2131,7 @@ function applyProfileLanguagesV7(){
 }
 
 /* ---------- Connecting v4 navigation + pure translation ---------- */
-const FLAG = {Swedish:"🇸🇪",English:"🇬🇧",Norwegian:"🇳🇴",Trønder:"🇳🇴",Danish:"🇩🇰",Finnish:"🇫🇮",German:"🇩🇪",French:"🇫🇷",Spanish:"🇪🇸",Icelandic:"🇮🇸",Portuguese:"🇵🇹",Italian:"🇮🇹",Russian:"🇷🇺",Ukrainian:"🇺🇦",Polish:"🇵🇱",Estonian:"🇪🇪",Latvian:"🇱🇻",Lithuanian:"🇱🇹",Georgian:"🇬🇪",Armenian:"🇦🇲",Thai:"🇹🇭",Hindi:"🇮🇳",Swahili:"🇰🇪"};
+const FLAG = {Swedish:"🇸🇪",English:"🇬🇧",Norwegian:"🇳🇴",Trønder:"🇳🇴",Danish:"🇩🇰",Finnish:"🇫🇮",German:"🇩🇪",French:"🇫🇷",Spanish:"🇪🇸",Icelandic:"🇮🇸",Portuguese:"🇵🇹",Italian:"🇮🇹",Russian:"🇷🇺",Ukrainian:"🇺🇦",Polish:"🇵🇱",Estonian:"🇪🇪",Latvian:"🇱🇻",Lithuanian:"🇱🇹",Georgian:"🇬🇪",Armenian:"🇦🇲",Thai:"🇹🇭",Hindi:"🇮🇳",Swahili:"🇰🇪",Somali:"🇸🇴"};
 
 document.querySelectorAll(".navbtn").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll(".navbtn").forEach(b => b.classList.toggle("active", b === btn));
