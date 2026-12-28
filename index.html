@@ -696,7 +696,8 @@ const LANGS = [
   ["Thai","Thailändska","th-TH","thailändska"],
   ["Hindi","Hindi","hi-IN","hindi"],
   ["Swahili","Swahili","sw-KE","swahili"],
-  ["Somali","Somaliska","so-SO","somaliska"]
+  ["Somali","Somaliska","so-SO","somaliska"],
+  ["Japanese","Japanska","ja-JP","japanska"]
 ];
 const L = Object.fromEntries(LANGS.map(([v,n,c,sv]) => [v,{name:v,code:c,sv:v.toLowerCase()}]));
 
@@ -2131,7 +2132,7 @@ function applyProfileLanguagesV7(){
 }
 
 /* ---------- Connecting v4 navigation + pure translation ---------- */
-const FLAG = {Swedish:"🇸🇪",English:"🇬🇧",Norwegian:"🇳🇴",Trønder:"🇳🇴",Danish:"🇩🇰",Finnish:"🇫🇮",German:"🇩🇪",French:"🇫🇷",Spanish:"🇪🇸",Icelandic:"🇮🇸",Portuguese:"🇵🇹",Italian:"🇮🇹",Russian:"🇷🇺",Ukrainian:"🇺🇦",Polish:"🇵🇱",Estonian:"🇪🇪",Latvian:"🇱🇻",Lithuanian:"🇱🇹",Georgian:"🇬🇪",Armenian:"🇦🇲",Thai:"🇹🇭",Hindi:"🇮🇳",Swahili:"🇰🇪",Somali:"🇸🇴"};
+const FLAG = {Swedish:"🇸🇪",English:"🇬🇧",Norwegian:"🇳🇴",Trønder:"🇳🇴",Danish:"🇩🇰",Finnish:"🇫🇮",German:"🇩🇪",French:"🇫🇷",Spanish:"🇪🇸",Icelandic:"🇮🇸",Portuguese:"🇵🇹",Italian:"🇮🇹",Russian:"🇷🇺",Ukrainian:"🇺🇦",Polish:"🇵🇱",Estonian:"🇪🇪",Latvian:"🇱🇻",Lithuanian:"🇱🇹",Georgian:"🇬🇪",Armenian:"🇦🇲",Thai:"🇹🇭",Hindi:"🇮🇳",Swahili:"🇰🇪",Somali:"🇸🇴",Japanese:"🇯🇵"};
 
 document.querySelectorAll(".navbtn").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll(".navbtn").forEach(b => b.classList.toggle("active", b === btn));
@@ -2315,7 +2316,7 @@ async function startTranslatorRecording(mode){
         if(edited)return showRecordStatus("Mikrofonen är av.");
         if(!d?.text)throw Error("No speech detected.");
         const code=String(d.language).toLowerCase();
-        const iso={swe:"sv",eng:"en",nor:"nb",nob:"nb",nno:"nb",no:"nb",dan:"da",fin:"fi",deu:"de",fra:"fr",spa:"es",isl:"is",por:"pt",ita:"it",rus:"ru",ukr:"uk",pol:"pl",est:"et",lav:"lv",lit:"lt",kat:"ka",hye:"hy",tha:"th",hin:"hi",swa:"sw",swh:"sw"};
+        const iso={swe:"sv",eng:"en",nor:"nb",nob:"nb",nno:"nb",no:"nb",dan:"da",fin:"fi",deu:"de",fra:"fr",spa:"es",isl:"is",por:"pt",ita:"it",rus:"ru",ukr:"uk",pol:"pl",est:"et",lav:"lv",lit:"lt",kat:"ka",hye:"hy",tha:"th",hin:"hi",swa:"sw",swh:"sw",jpn:"ja"};
         const lang=LANGS.find(row=>row[2].split("-")[0]===(iso[code]||code));
         if(!edited){input.value=d.text;$("trCount").textContent=d.text.length;}
         if(translate)$("trTo").value="Swedish";if(lang)$("trFrom").value=lang[0];translateLanguageChanged();

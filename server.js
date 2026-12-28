@@ -103,6 +103,7 @@ function elevenSpeechRequest(text,language,voice){
   if(language==="Norwegian"&&voice==="tronder")text=tronderSpeechText(text);
   if(language==="Swahili") return {text,model_id:"eleven_v3",language_code:"sw"};
   if(language==="Thai") return {text,model_id:"eleven_v3",language_code:"th"};
+  if(language==="Japanese") return {text,model_id:"eleven_v3",language_code:"ja"};
   if(language==="Norwegian"||language==="Trønder") return {text,model_id:"eleven_flash_v2_5",language_code:"no"};
   return {text,model_id:"eleven_multilingual_v2"};
 }
@@ -111,7 +112,7 @@ const speechLanguages=new Map(Object.entries({
   Swedish:"sv",English:"en",Norwegian:"no","Trønder":"no",Russian:"ru",French:"fr",
   Ukrainian:"uk",Danish:"da",Finnish:"fi",German:"de",Spanish:"es",Icelandic:"is",
   Portuguese:"pt",Italian:"it",Polish:"pl",Estonian:"et",Latvian:"lv",Lithuanian:"lt",
-  Georgian:"ka",Armenian:"hy",Thai:"th",Hindi:"hi",Swahili:"sw"
+  Georgian:"ka",Armenian:"hy",Thai:"th",Hindi:"hi",Swahili:"sw",Japanese:"ja"
 }));
 
 // Spoken forms only: keep the translator's spelling and grammar in the UI.
