@@ -85,7 +85,7 @@ function elevenVoiceId(language,voice){
   if(voice==="henrik") return "zU68sM74Du1jMAfSIcft";
   if(voice==="custom") return "qRRCpZ9846Z3NiCRzdQ5";
   if(language==="Norwegian"||language==="Trønder") return "i4PEHCSo27zMoz3IwmXu";
-  if(language==="Australian English") return "YLbQE9U7P1K6rBNJWNSv";
+  if(language==="Australian English") return "3SOrxltxqNuTjNq7kb0T";
   if(language==="English") return "IjcOp0ob3Kk57Dl2uzA0";
   if(language==="Thai") return "3SQTl9c6zS9vh1r8maCI";
   return process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
